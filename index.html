@@ -103,6 +103,9 @@ button.total{border:1px solid #e2e8e1}button.total.selected{border-color:var(--t
 @media(max-width:760px){.walking #tip{left:7px;gap:7px}}
 @media(max-width:365px){.walking #tip{gap:4px}}
 @media(max-width:425px){#route button{font-size:11px;padding:5px 7px;gap:5px}}
+
+/* Furniture files */
+.pickList{max-height:min(330px,42dvh);overflow:auto;border:1px solid var(--edge);border-radius:12px;padding:4px}.pickList .item{display:flex;align-items:center;gap:10px;padding:7px 9px;border-radius:8px;cursor:pointer;font-size:13px;color:inherit}.pickList .item:hover{background:var(--bg)}.pickList input{flex:none}.pickList img{width:44px;height:32px;object-fit:contain;flex:none}.pickList span{flex:1;min-width:0}.pickList small{display:block;font-weight:450}.swatch{flex:none;width:18px;height:18px;border-radius:50%;box-shadow:0 0 0 1px #0002}
 </style>
 </head>
 <body>
@@ -111,7 +114,7 @@ button.total{border:1px solid #e2e8e1}button.total.selected{border-color:var(--t
 <main><canvas id="viewport" tabindex="0" aria-label="Cottage floor plan. Drag furniture to move it. Drag empty space to orbit."></canvas><div id="tags"></div>
 <div class="at top left floater group" id="mode"></div><div class="at top right floater group" id="layers"></div><div class="at right floater" id="zoom"></div>
 <button class="at left low" id="info" data-do="about"></button><div class="at" id="tip">Drag to orbit &nbsp; · &nbsp; Right-drag to pan &nbsp; · &nbsp; Scroll to zoom</div><div class="at low right floater" id="route"></div></main>
-<div id="toast" role="status" hidden></div><dialog></dialog><input type="file" accept=".json,application/json" id="load" hidden>
+<div id="toast" role="status" hidden></div><dialog></dialog><input type="file" accept=".json,application/json" id="load" hidden><input type="file" accept=".json,application/json" id="loadPieces" hidden>
 <script>
 /* Includes three.js r180.
 The MIT License
@@ -13156,6 +13159,48 @@ THE SOFTWARE.
     };
   }
 
+  // alone/js/furniture-file.js
+  var KIND = "cottage-furniture";
+  var COLOR = /^#[a-f0-9]{6}$/i;
+  var within = (n2, low, high) => Number.isFinite(n2) && n2 >= low && n2 <= high;
+  function cleanDetails(d2) {
+    const valid = d2 && typeof d2.accent === "string" && COLOR.test(d2.accent) && within(d2.feet, 0.05, 0.85) && Number.isInteger(d2.seats) && within(d2.seats, 2, 4);
+    return valid ? { accent: d2.accent, feet: d2.feet, seats: d2.seats } : null;
+  }
+  function cleanPiece(p2) {
+    if (!p2 || typeof p2.name !== "string" || !p2.name.trim() || p2.name.length > 55 || !Object.hasOwn(FURNITURE, p2.t) || ![p2.w, p2.d, p2.h].every((n2) => within(n2, 1, 500)) || typeof p2.color !== "string" || !COLOR.test(p2.color))
+      throw Error("This file has a piece the planner cannot read.");
+    const piece = { t: p2.t, name: p2.name.trim(), w: p2.w, d: p2.d, h: p2.h, color: p2.color };
+    const details = cleanDetails(p2.details);
+    if (details) piece.details = details;
+    return piece;
+  }
+  function isCustom(p2) {
+    const [name, w2, d2, h2, color] = FURNITURE[p2.t];
+    const base = p2.name.replace(/( copy)?( \d+)?$/, "");
+    return p2.t === "box" || !!p2.details || base !== name || p2.w !== w2 || p2.d !== d2 || p2.h !== h2 || p2.color !== color;
+  }
+  var isFurnitureFile = (data) => data?.kind === KIND;
+  function writeFurniture(pieces) {
+    return JSON.stringify(
+      { kind: KIND, version: 1, units: "inches", furniture: pieces.map(cleanPiece) },
+      null,
+      2
+    );
+  }
+  function readFurniture(data) {
+    if (!isFurnitureFile(data) || data.version !== 1 || !Array.isArray(data.furniture))
+      throw Error("This is not a furniture file.");
+    if (!data.furniture.length || data.furniture.length > 100)
+      throw Error("A furniture file holds 1 to 100 pieces.");
+    return data.furniture.map(cleanPiece);
+  }
+  var toPiece = (p2, id2) => ({ ...makePiece(p2.t, id2), ...p2 });
+  function furnitureFileName(pieces) {
+    const name = pieces.length === 1 ? pieces[0].name.normalize("NFC").replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_+|_+$/g, "") : "Cottage";
+    return (name || "Cottage") + "_Furniture.json";
+  }
+
   // alone/js/store.js
   var COLLECTION = "cottage";
   var SYNC_SUFFIX = ":sync";
@@ -13811,7 +13856,10 @@ THE SOFTWARE.
         "tile",
         "Add " + FURNITURE[n2][0].toLowerCase()
       )
-    ).join("") + "</div>" + button("custom", "Custom furniture", "add", "out wide block") + (project.items.length ? SEPARATOR + line("<b>On this floor</b>", "<small>" + project.items.length + " pieces</small>") + project.items.map(
+    ).join("") + "</div>" + button("custom", "Custom furniture", "add", "out wide block") + row(
+      button("openPieces", "Open pieces", "import", "out sp", "Open a furniture file") + button("savePieces", "Save pieces", "export", "out sp", "Save pieces to a furniture file"),
+      "block"
+    ) + (project.items.length ? SEPARATOR + line("<b>On this floor</b>", "<small>" + project.items.length + " pieces</small>") + project.items.map(
       (n2) => button(
         "select:" + n2.id,
         thumbnail(n2.t) + "<span>" + escapeHtml(n2.name) + "<small>" + roomName(n2) + " · " + feetInches(n2.w) + " × " + feetInches(n2.d) + (problemWith(n2) ? " · Check fit" : "") + "</small></span>" + icon(n2.lock ? "lock" : "right"),
@@ -13843,7 +13891,7 @@ THE SOFTWARE.
     ) + '<div id="problem" class="' + (e2 ? "warn" : "small accent block") + '">' + (e2 || "Placement clear") + "</div>" + row(
       button("copy", "Duplicate", "copy", "out sp") + button("furniture", "Done", "check", "prime sp"),
       "block"
-    ) + button("tape", "Photos & measurements", "photo", "wide block") + '<p class="small">Drag to move. Use arrow keys for ½″ steps or hold Shift for ⅛″. Fit checks use the full rectangular footprint.</p>';
+    ) + button("tape", "Photos & measurements", "photo", "wide block") + button("sharePiece", "Save piece to a file", "export", "out wide block") + '<p class="small">Drag to move. Use arrow keys for ½″ steps or hold Shift for ⅛″. Fit checks use the full rectangular footprint.</p>';
   }
   function structurePanel() {
     return '<h2>Structure</h2><p>Choose a wall height for viewing. Hidden walls still limit placement.</p><div class="row">' + ["auto", "full", "low"].map(
@@ -13977,8 +14025,10 @@ THE SOFTWARE.
   async function exportProject(n2) {
     let e2 = clone(project);
     n2 && (e2.saved = []);
-    let t2 = n2 ? "Cottage_Layout.json" : "Cottage_Project.json", i2 = JSON.stringify(e2, null, 2);
     dialog.close();
+    await saveFile(n2 ? "Cottage_Layout.json" : "Cottage_Project.json", JSON.stringify(e2, null, 2));
+  }
+  async function saveFile(t2, i2) {
     if (window.claude?.use) {
       if (!downloads) return toast("File export is not available in this view. Open the planner on claude.ai.");
       try {
@@ -13993,17 +14043,85 @@ THE SOFTWARE.
     s2.href = r2, s2.download = t2, document.body.appendChild(s2), s2.click(), s2.remove();
     setTimeout(() => URL.revokeObjectURL(r2), 3e4);
   }
+  var listedPieces = [];
+  function pieceChecklist(pieces, ticked) {
+    listedPieces = pieces;
+    return line(
+      '<b id="pickCount" aria-live="polite"></b>',
+      '<span class="row">' + button("pickAll", "All", "", "tiny out") + button("pickNone", "None", "", "tiny out") + "</span>"
+    ) + '<div class="pickList">' + pieces.map(
+      (n2, e2) => '<label class="item"><input type="checkbox" data-pick="' + e2 + '"' + (ticked(n2) ? " checked" : "") + ">" + thumbnail(n2.t) + "<span>" + escapeHtml(n2.name) + "<small>" + [n2.w, n2.d, n2.h].map(feetInches).join(" × ") + '</small></span><i class="swatch" style="background:' + n2.color + '"></i></label>'
+    ).join("") + "</div>";
+  }
+  var pickedPieces = () => [...dialog.querySelectorAll("[data-pick]:checked")].map((n2) => listedPieces[+n2.dataset.pick]);
+  function updatePicks() {
+    let n2 = pickedPieces().length;
+    query("#pickCount").textContent = n2 + " of " + listedPieces.length + " selected";
+    dialog.querySelector(".action .prime").disabled = !n2;
+  }
+  function watchPicks() {
+    dialog.querySelector(".pickList").onchange = updatePicks;
+    updatePicks();
+  }
+  function savePiecesDialog() {
+    if (!project.items.length) return toast("Add a piece first, then save it to a file.");
+    let n2 = project.items.some(isCustom);
+    openDialog(
+      "Save pieces to a file",
+      "<p>The file holds each piece’s name, shape, size and finish. It leaves out photos, positions and the floor plan." + (n2 ? " Pieces you created or changed are already selected." : "") + "</p>" + pieceChecklist(project.items, isCustom) + row(
+        button("dismiss", "Cancel", "", "out") + button("savePicked", "Save file", "export", "prime"),
+        "action"
+      )
+    );
+    watchPicks();
+  }
+  function openPiecesDialog(n2, e2) {
+    openDialog(
+      "Add pieces from a file",
+      "<p>Choose what to add from " + escapeHtml(e2) + ". Your current furniture stays where it is.</p>" + pieceChecklist(n2, () => true) + '<label class="block">Place in<select id="piecesRoom">' + roomOptions(ROOMS[focusRoom] ? focusRoom : "living") + '</select></label><div id="piecesError" class="danger small" role="alert"></div>' + row(
+        button("dismiss", "Cancel", "", "out") + button("addPicked", "Add pieces", "add", "prime"),
+        "action"
+      )
+    );
+    watchPicks();
+  }
+  function addPickedPieces() {
+    let n2 = pickedPieces(), e2 = query("#piecesRoom").value, t2 = clone(project), i2 = [], s2 = [];
+    if (project.items.length + n2.length > 100) {
+      query("#piecesError").textContent = "A layout holds 100 pieces. You have room for " + (100 - project.items.length) + " more.";
+      return;
+    }
+    for (let r2 of n2) {
+      let o2 = toPiece({ ...r2, name: uniqueName(r2.name, project.items) }, nextId()), a2 = findSpot(o2, project.items, project.g, ROOMS[e2][3]) || findSpot({ ...o2, a: 90 }, project.items, project.g, ROOMS[e2][3]);
+      a2 ? (project.items.push(a2), i2.push(a2)) : s2.push(r2);
+    }
+    if (!i2.length) {
+      query("#piecesError").textContent = "No open space in " + ROOMS[e2][0] + " for " + (n2.length === 1 ? "this piece" : "these pieces") + ". Choose another room.";
+      return;
+    }
+    pushUndo(t2), closeComparison();
+    tab = "furniture", selectedId = i2.length === 1 ? i2[0].id : null, view.labels = false;
+    if (view.route) view.route = false, routeFilter = "all", focusedRoute = -1;
+    fitView(e2), persist(), render(true);
+    if (s2.length) {
+      openPiecesDialog(s2, "the same file");
+      query("#piecesError").textContent = "Added " + i2.length + " to " + ROOMS[e2][0] + ". No open space there for the " + (s2.length === 1 ? "piece" : s2.length + " pieces") + " above. Choose another room.";
+      return;
+    }
+    dialog.close();
+    storageOk && toast("Added " + (i2.length === 1 ? i2[0].name : i2.length + " pieces") + " to " + ROOMS[e2][0] + ".");
+  }
   function filesDialog() {
     let n2 = (e2, t2, i2, s2) => button(e2, "<span>" + i2 + "<small>" + s2 + "</small></span>", t2, "item");
     openDialog(
       "Project files",
-      "<p>Your project is saved in this browser. Export a file for a backup or to move it to another device. Layouts contain dimensions and furniture, with no photos or clips. JSON files are unencrypted.</p>" + n2("load", "import", "Open project", "Import a cottage JSON file") + n2("export", "export", "Export project", "Current plan and all saved layouts") + n2("single", "export", "Export current layout", "Just this arrangement and its dimensions") + SEPARATOR + n2("measure", "ruler", "Check dimensions", "Review the estimates or read a tape") + n2("about", "info", "Plan details", "Sources, controls and assumptions") + n2("reset", "trash", "Full reset", "Clear the whole project")
+      "<p>Your project is saved in this browser. Export a file for a backup or to move it to another device. Layouts contain dimensions and furniture, with no photos or clips. JSON files are unencrypted.</p>" + n2("load", "import", "Open project", "Import a cottage JSON file") + n2("export", "export", "Export project", "Current plan and all saved layouts") + n2("single", "export", "Export current layout", "Just this arrangement and its dimensions") + n2("openPieces", "import", "Open pieces", "Add furniture from a file to this plan") + n2("savePieces", "export", "Save pieces", "Selected furniture only, to share or reuse") + SEPARATOR + n2("measure", "ruler", "Check dimensions", "Review the estimates or read a tape") + n2("about", "info", "Plan details", "Sources, controls and assumptions") + n2("reset", "trash", "Full reset", "Clear the whole project")
     );
   }
   function aboutDialog() {
     openDialog(
       "Plan details",
-      '<p>Woodland Terrace Cottage · Working model</p><div class="box"><b>Printed on the blueprint</b><p>' + Object.values(ROOMS).filter((n2) => n2[1]).map((n2) => n2[0] + " &nbsp; " + n2[1]).join("<br>") + "</p></div><p>The drawing is mirrored left to right. Facing the rear porch, the fireplace and shelves are on your left. The peninsula is on your right. Select any room above the model to focus the view and add pieces there. Select Whole cottage to see everything again.</p><p>Photos and videos informed the flooring, accent walls, windows, cabinetry and landing. Room labels use nominal plan dimensions. The main bedroom dimensions include the bath and closet footprint. The patio dimensions describe its outer bounds. Porches, garage details and fence placement are approximate. The yard and lot boundaries are outside this model. Heights, connector length, landing outline, opening sizes, fixtures and door swings are estimated. The 8′ entry width describes the narrower run.</p><p>Measurements shows up to four arrows per piece, one toward the wall on each side. Built-ins such as the hearth, cabinets and peninsula count as walls, and doorways are measured to the wall line. If another piece blocks part of a side, the arrow uses the open part. If furniture blocks the whole side, that measurement is left out. Select a piece to see only its arrows, or zoom in if a number is hidden for lack of room.</p><p>The route map checks 19 connections. Green means at least 36″, yellow means 30″ to under 36″, and red means under 30″. Verify tight fits and ½″ differences with a tape. The optional furniture example uses illustrative sizes.</p><p>For one piece, choose several photos or videos together. The importer compares foreground shapes and colors, file names and measured proportions. It samples frames throughout each clip. Use Outline to isolate the furniture in a view. Check the suggested shape and finish. For a size estimate, use Calibrate scale, choose a front, side or top view, and mark two known tape readings in that plane. Verify all sizes yourself. Photos and videos stay out of project files.</p>" + SEPARATOR + "<b>Moving around</b><p>Drag empty space to orbit, right-drag to pan and scroll to zoom. On touchscreens use two fingers to pan or pinch. In top view, drag to pan. Select furniture to edit its dimensions, turn it or drag it across rooms.</p>" + button("measure", "Check dimensions", "ruler", "wide prime")
+      '<p>Woodland Terrace Cottage · Working model</p><div class="box"><b>Printed on the blueprint</b><p>' + Object.values(ROOMS).filter((n2) => n2[1]).map((n2) => n2[0] + " &nbsp; " + n2[1]).join("<br>") + "</p></div><p>The drawing is mirrored left to right. Facing the rear porch, the fireplace and shelves are on your left. The peninsula is on your right. Select any room above the model to focus the view and add pieces there. Select Whole cottage to see everything again.</p><p>Photos and videos informed the flooring, accent walls, windows, cabinetry and landing. Room labels use nominal plan dimensions. The main bedroom dimensions include the bath and closet footprint. The patio dimensions describe its outer bounds. Porches, garage details and fence placement are approximate. The yard and lot boundaries are outside this model. Heights, connector length, landing outline, opening sizes, fixtures and door swings are estimated. The 8′ entry width describes the narrower run.</p><p>Measurements shows up to four arrows per piece, one toward the wall on each side. Built-ins such as the hearth, cabinets and peninsula count as walls, and doorways are measured to the wall line. If another piece blocks part of a side, the arrow uses the open part. If furniture blocks the whole side, that measurement is left out. Select a piece to see only its arrows, or zoom in if a number is hidden for lack of room.</p><p>Save pieces puts selected furniture in its own file, which anyone with this planner can add to their plan with Open pieces.</p><p>The route map checks 19 connections. Green means at least 36″, yellow means 30″ to under 36″, and red means under 30″. Verify tight fits and ½″ differences with a tape. The optional furniture example uses illustrative sizes.</p><p>For one piece, choose several photos or videos together. The importer compares foreground shapes and colors, file names and measured proportions. It samples frames throughout each clip. Use Outline to isolate the furniture in a view. Check the suggested shape and finish. For a size estimate, use Calibrate scale, choose a front, side or top view, and mark two known tape readings in that plane. Verify all sizes yourself. Photos and videos stay out of project files.</p>" + SEPARATOR + "<b>Moving around</b><p>Drag empty space to orbit, right-drag to pan and scroll to zoom. On touchscreens use two fingers to pan or pinch. In top view, drag to pan. Select furniture to edit its dimensions, turn it or drag it across rooms.</p>" + button("measure", "Check dimensions", "ruler", "wide prime")
     );
   }
   function dimensionsDialog() {
@@ -14580,12 +14698,31 @@ THE SOFTWARE.
   dialog.addEventListener("close", () => {
     dialog.open || (dialog.onclick = null);
   });
+  query("#loadPieces").onchange = async (n2) => {
+    let e2 = n2.target.files[0];
+    if (n2.target.value = "", !e2) return;
+    try {
+      if (e2.size > 25e5) throw Error();
+      let t2 = await e2.text(), i2 = JSON.parse(t2), s2 = isFurnitureFile(i2) ? readFurniture(i2) : readFurniture(JSON.parse(writeFurniture(parseProject(t2).items)));
+      openPiecesDialog(s2, e2.name);
+    } catch {
+      openDialog(
+        "Could not open file",
+        "<p>Choose a furniture file saved from this planner, or a cottage project that has furniture in it. Your current plan has not changed.</p>" + row(
+          button("dismiss", "Cancel", "", "out") + button("openPieces", "Choose another file", "import", "prime"),
+          "action"
+        )
+      );
+    }
+  };
   query("#load").onchange = async (n2) => {
     let e2 = n2.target.files[0];
     if (n2.target.value = "", !!e2)
       try {
         if (e2.size > 25e5) throw Error();
-        let t2 = parseProject(await e2.text());
+        let i2 = await e2.text(), s2 = JSON.parse(i2);
+        if (isFurnitureFile(s2)) return openPiecesDialog(readFurniture(s2), e2.name);
+        let t2 = parseProject(i2);
         confirmDialog(
           "Open project?",
           "This will replace your current plan and saved layouts with the contents of " + escapeHtml(e2.name) + ". Export your current project first if you need a separate copy.",
@@ -14804,6 +14941,29 @@ THE SOFTWARE.
         break;
       case "load":
         dialog.close(), query("#load").click();
+        break;
+      case "openPieces":
+        if (preview) return toast("Apply or close the preview first.");
+        dialog.close(), query("#loadPieces").click();
+        break;
+      case "savePieces":
+        savePiecesDialog();
+        break;
+      case "sharePiece":
+        t2 && saveFile(furnitureFileName([t2]), writeFurniture([t2]));
+        break;
+      case "savePicked": {
+        let i2 = pickedPieces();
+        if (!i2.length) return;
+        dialog.close(), saveFile(furnitureFileName(i2), writeFurniture(i2));
+        break;
+      }
+      case "addPicked":
+        addPickedPieces();
+        break;
+      case "pickAll":
+      case "pickNone":
+        dialog.querySelectorAll("[data-pick]").forEach((i2) => i2.checked = n2 === "pickAll"), updatePicks();
         break;
       case "export":
       case "single":
