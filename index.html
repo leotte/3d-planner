@@ -94,6 +94,15 @@ button.total{border:1px solid #e2e8e1}button.total.selected{border-color:var(--t
 #match .line:last-child{margin:0}#match .line:last-child #finishChoices{flex-wrap:nowrap}
 @media(min-width:761px){.capture{display:none}.capture[open]{display:flex;flex-direction:column;overflow:hidden}.capture .studio{min-height:0;align-items:stretch;gap:16px}.studio .sources,.studio .pieceDetails{align-self:stretch;overflow:auto;scrollbar-width:thin;padding-right:6px;display:block}.studio .pieceDetails{padding-left:16px}.studio .sources{padding-right:9px}.capture>.line:first-child{flex:none}.capture #intakeError{margin-bottom:0}.capture .pieceDetails .actions{margin-top:10px}.capture .sources #mediaDrop{display:flex;min-height:0;height:calc(100% - 60px)}.capture .sources #mediaDrop[hidden]{display:none}.capture .sources #privacy{display:block}}
 @media(min-width:761px) and (max-height:815px){.capture{padding:10px 16px 12px}.capture h2{font-size:23px}.capture>.line:first-child{margin-bottom:5px}.capture #draft{height:84px}.capture #viewPort{height:27dvh;min-height:168px}.capture .consent{margin-top:7px}.capture .pieceDetails .actions{margin-top:8px}.capture #match{padding:4px 8px;margin:4px 0}.capture #match .line:first-child{margin-bottom:2px}.capture .refRow{margin:1px 0}.capture .pieceDetails .draft{margin-bottom:4px}.capture #mediaDrop{min-height:300px}.capture .pieceDetails p{margin:4px 0}.capture .sources #privacy{margin-top:4px}}
+
+/* Measurements */
+#route{display:flex;gap:3px}.mark.gap{--tone:#164b9c;--txt:#fff;font-variant-numeric:tabular-nums;padding:2px 5px}
+@media(max-width:1290px){main:not(.walking) #tip{display:none}}
+@media(max-width:1200px){.walking #info{display:none}.walking #tip{left:12px;transform:none;gap:10px}}
+@media(max-width:880px){#route{flex-direction:column}#route button{width:100%}}
+@media(max-width:760px){.walking #tip{left:7px;gap:7px}}
+@media(max-width:365px){.walking #tip{gap:4px}}
+@media(max-width:425px){#route button{font-size:11px;padding:5px 7px;gap:5px}}
 </style>
 </head>
 <body>
@@ -187,16 +196,16 @@ THE SOFTWARE.
     s: 0,
     name: s2
   });
-  function fixedObstacles(n2) {
+  function fixedObstacles(n2, solid = false) {
     let e2 = [];
     function t2(r2, o2, a2, c2, l2 = "Wall", h2 = []) {
       let u2 = r2;
-      for (let [d2, p2] of h2) e2.push(obstacleRect(u2, o2, d2, c2, l2)), u2 = p2;
+      for (let [d2, p2] of solid ? [] : h2) e2.push(obstacleRect(u2, o2, d2, c2, l2)), u2 = p2;
       u2 < a2 && e2.push(obstacleRect(u2, o2, a2, c2, l2));
     }
     function i2(r2, o2, a2, c2, l2 = "Wall", h2 = []) {
       let u2 = o2;
-      for (let [d2, p2] of h2) e2.push(obstacleRect(r2, u2, a2, d2, l2)), u2 = p2;
+      for (let [d2, p2] of solid ? [] : h2) e2.push(obstacleRect(r2, u2, a2, d2, l2)), u2 = p2;
       u2 < c2 && e2.push(obstacleRect(r2, u2, a2, c2, l2));
     }
     t2(-252, -5, 290, 0, "Rear wall", [[106, 174]]), i2(-252, 0, -247, 253), i2(-5, 0, 0, 253, "Fireplace wall"), i2(285, 0, 290, 292), t2(-247, 248, 0, 253, "Main bedroom door", [[-25 - n2.bed / 2, -25 + n2.bed / 2]]), t2(-247, 156, -58, 161, "Bath / closet openings", [
@@ -1142,6 +1151,202 @@ THE SOFTWARE.
       span: r2,
       ratio: c2 / a2
     };
+  }
+
+  // alone/js/measure.js
+  var EPS = 0.01;
+  var MIN_OPENING = 2;
+  var DEG2 = Math.PI / 180;
+  var surfaces;
+  var surfacesKey;
+  function wallSurfaces(dimensions) {
+    const key = JSON.stringify(dimensions);
+    if (key !== surfacesKey) {
+      surfacesKey = key;
+      surfaces = fixedObstacles(dimensions, true).map((r2) => ({
+        name: r2.name,
+        min: [r2.x - r2.w, r2.z - r2.d],
+        max: [r2.x + r2.w, r2.z + r2.d]
+      }));
+    }
+    return surfaces;
+  }
+  function corners(piece) {
+    const c2 = Math.cos(piece.a * DEG2);
+    const s2 = Math.sin(piece.a * DEG2);
+    return [
+      [-1, -1],
+      [1, -1],
+      [1, 1],
+      [-1, 1]
+    ].map(([i2, j2]) => {
+      const u2 = i2 * piece.w / 2;
+      const v2 = j2 * piece.d / 2;
+      return [piece.x + u2 * c2 + v2 * s2, piece.z - u2 * s2 + v2 * c2];
+    });
+  }
+  function reach(points, axis, sign, at2) {
+    const other = 1 - axis;
+    let best = -Infinity;
+    points.forEach((p2, i2) => {
+      const q2 = points[(i2 + 1) % points.length];
+      const low = Math.min(p2[other], q2[other]);
+      const high = Math.max(p2[other], q2[other]);
+      if (at2 < low - 1e-6 || at2 > high + 1e-6) return;
+      if (high - low < 1e-6) best = Math.max(best, p2[axis] * sign, q2[axis] * sign);
+      else {
+        const t2 = Math.max(0, Math.min(1, (at2 - p2[other]) / (q2[other] - p2[other])));
+        best = Math.max(best, (p2[axis] + t2 * (q2[axis] - p2[axis])) * sign);
+      }
+    });
+    return best;
+  }
+  function gapToward(piece, points, others, walls, axis, sign) {
+    const other = 1 - axis;
+    const across = points.map((p2) => p2[other]);
+    const low = Math.min(...across);
+    const high = Math.max(...across);
+    const center = [piece.x, piece.z][axis] * sign;
+    const near = walls.filter((w2) => w2.min[other] < high - EPS && w2.max[other] > low + EPS).map((w2) => ({
+      from: w2.min[other],
+      to: w2.max[other],
+      face: sign > 0 ? w2.min[axis] : -w2.max[axis],
+      back: sign > 0 ? w2.max[axis] : -w2.min[axis]
+    })).filter((w2) => w2.back > center);
+    const blockers = others.filter((q2) => q2.some((p2) => p2[axis] * sign > center));
+    function look(at3) {
+      const edge = reach(points, axis, sign, at3);
+      let face = Infinity;
+      for (const w2 of near) {
+        if (at3 <= w2.from || at3 >= w2.to) continue;
+        if (w2.face < edge - EPS && Math.min(high - w2.from, w2.to - low) < edge - w2.face) continue;
+        face = Math.min(face, w2.face);
+      }
+      if (face === Infinity) return null;
+      const blocked = blockers.some((q2) => {
+        const far = reach(q2, axis, sign, at3);
+        return far > edge + EPS && -reach(q2, axis, -sign, at3) < face - EPS;
+      });
+      return blocked ? null : { at: at3, edge, gap: Math.max(0, face - edge) };
+    }
+    const cuts = [
+      ...across,
+      ...near.flatMap((w2) => [w2.from, w2.to]),
+      ...blockers.flatMap((q2) => q2.map((p2) => p2[other]))
+    ].filter((v2) => v2 >= low && v2 <= high).sort((m2, n2) => m2 - n2);
+    const stretches = [];
+    for (let i2 = 1; i2 < cuts.length; i2++) {
+      const from = cuts[i2 - 1];
+      const to2 = cuts[i2];
+      if (to2 - from < 1e-4) continue;
+      if (!look((from + to2) / 2)) continue;
+      const last = stretches.at(-1);
+      if (last && from - last.to < 1e-3) {
+        last.to = to2;
+        last.cuts.push([from, to2]);
+      } else stretches.push({ from, to: to2, cuts: [[from, to2]] });
+    }
+    let best = null;
+    for (const stretch of stretches) {
+      if (stretch.to - stretch.from < MIN_OPENING) continue;
+      const parts = [];
+      for (const [from, to2] of stretch.cuts) {
+        const nudge = Math.min(1e-3, (to2 - from) / 4);
+        const a2 = look(from + nudge);
+        const b2 = look(to2 - nudge);
+        if (!a2 || !b2) continue;
+        if (Math.abs(a2.gap - b2.gap) > 0.01)
+          parts.push({ gap: a2.gap, from, to: from }, { gap: b2.gap, from: to2, to: to2 });
+        else {
+          const last = parts.at(-1);
+          if (last && last.to === from && Math.abs(last.gap - a2.gap) < 0.01) last.to = to2;
+          else parts.push({ gap: a2.gap, from, to: to2 });
+        }
+      }
+      for (const part of parts) {
+        const size = part.to - part.from;
+        if (best && (part.gap > best.gap + 0.01 || part.gap > best.gap - 0.01 && size <= best.size)) continue;
+        best = { ...part, size, stretch };
+      }
+    }
+    if (!best) return null;
+    let at2 = (best.from + best.to) / 2;
+    const inset = Math.min(best.size > 0.5 ? 1 : 0.1, (best.stretch.to - best.stretch.from) / 2);
+    if (best.stretch.from > low + EPS) at2 = Math.max(at2, best.stretch.from + inset);
+    if (best.stretch.to < high - EPS) at2 = Math.min(at2, best.stretch.to - inset);
+    const spot = [at2, at2 - 2e-3, at2 + 2e-3].map(look).filter(Boolean).reduce((m2, n2) => m2 && m2.gap <= n2.gap ? m2 : n2, null);
+    if (!spot) return null;
+    const start = [];
+    const end = [];
+    start[axis] = spot.edge * sign;
+    end[axis] = (spot.edge + spot.gap) * sign;
+    start[other] = end[other] = at2;
+    return { id: piece.id, axis, sign, gap: spot.gap, from: start, to: end };
+  }
+  var cached;
+  var cachedKey;
+  function measureClearances(pieces, dimensions, all = pieces) {
+    const key = JSON.stringify([pieces.map((p2) => p2.id), all, dimensions]);
+    if (key === cachedKey) return cached;
+    const walls = wallSurfaces(dimensions);
+    const outlines = all.map((p2) => [p2.id, corners(p2)]);
+    cachedKey = key;
+    cached = pieces.flatMap((piece) => {
+      const points = corners(piece);
+      const others = outlines.filter(([id2]) => id2 !== piece.id).map(([, q2]) => q2);
+      return [0, 1].flatMap(
+        (axis) => [-1, 1].map((sign) => gapToward(piece, points, others, walls, axis, sign)).filter(Boolean)
+      );
+    });
+    return cached;
+  }
+  var formatGap = (gap) => Math.floor(gap * 10 + 1e-6) / 10 + "″";
+  function measureOverlay(gaps, project2, width, height) {
+    const f2 = (n2) => n2.toFixed(1);
+    let lines = "";
+    let tags = "";
+    const placed = [];
+    const arrows = gaps.map((g2) => {
+      const a2 = project2(g2.from[0], g2.from[1], 2);
+      const b2 = project2(g2.to[0], g2.to[1], 2);
+      const length = Math.hypot(b2[0] - a2[0], b2[1] - a2[1]);
+      return { g: g2, a: a2, b: b2, length, u: length > 0.5 ? [(b2[0] - a2[0]) / length, (b2[1] - a2[1]) / length] : [1, 0] };
+    });
+    for (const { a: a2, b: b2, length, u: u2 } of arrows) {
+      const head = Math.min(7, length / 2.4);
+      const wing = head * 0.55;
+      let path = "M" + f2(a2[0]) + " " + f2(a2[1]) + "L" + f2(b2[0]) + " " + f2(b2[1]);
+      if (length > 3)
+        for (const [p2, d2] of [
+          [a2, 1],
+          [b2, -1]
+        ])
+          for (const side of [-1, 1])
+            path += "M" + f2(p2[0]) + " " + f2(p2[1]) + "L" + f2(p2[0] + d2 * head * u2[0] - side * wing * u2[1]) + " " + f2(p2[1] + d2 * head * u2[1] + side * wing * u2[0]);
+      lines += '<path d="' + path + '" stroke="#fffef8" stroke-width="5"/><path d="' + path + '" stroke="#164b9c" stroke-width="2"/>';
+    }
+    for (const { g: g2, a: a2, b: b2, u: u2 } of [...arrows].sort((p2, q2) => q2.length - p2.length)) {
+      const text = formatGap(g2.gap);
+      const w2 = text.length * 6.2 + 11;
+      const h2 = 20;
+      const spots = [];
+      for (const t2 of [0.5, 0.35, 0.65, 0.2, 0.8]) spots.push([t2, 0]);
+      for (const off of [17, -17, 28, -28, 40, -40]) for (const t2 of [0.5, 0, 1]) spots.push([t2, off]);
+      for (const [t2, off] of spots) {
+        const mx = a2[0] + (b2[0] - a2[0]) * t2;
+        const my = a2[1] + (b2[1] - a2[1]) * t2;
+        const x2 = mx - u2[1] * off;
+        const y2 = my + u2[0] * off;
+        if (x2 < w2 / 2 + 3 || x2 > width - w2 / 2 - 3 || y2 < h2 / 2 + 3 || y2 > height - h2 / 2 - 3) continue;
+        if (placed.some((p2) => Math.abs(p2[0] - x2) < (p2[2] + w2) / 2 + 2 && Math.abs(p2[1] - y2) < h2 + 1)) continue;
+        placed.push([x2, y2, w2]);
+        if (off)
+          lines += '<path d="M' + f2(mx) + " " + f2(my) + "L" + f2(x2) + " " + f2(y2) + '" stroke="#164b9c" stroke-width="1"/>';
+        tags += '<span class="mark gap" style="left:' + f2(x2) + "px;top:" + f2(y2) + 'px">' + text + "</span>";
+        break;
+      }
+    }
+    return '<svg width="100%" height="100%" class="trail" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">' + lines + "</svg>" + tags;
   }
 
   // alone/vendor/three.core.min.js
@@ -13264,6 +13469,7 @@ THE SOFTWARE.
     top: false,
     labels: true,
     route: false,
+    measure: false,
     lights: true,
     wall: [],
     mode: "auto"
@@ -13462,10 +13668,10 @@ THE SOFTWARE.
     return d2 + "</svg>" + g2;
   }
   function showAllRoutes() {
-    focusedRoute = -1, routeFilter = "all", view.route = true, fitView("walk");
+    focusedRoute = -1, routeFilter = "all", view.route = true, view.measure = false, fitView("walk");
   }
   function focusRoute(n2) {
-    assessRoutes(activeItems(), project.g)[n2] && (focusedRoute = n2, view.route = true, comparison.length || (tab = "layouts", selectedId = null), fitView("walk"), render(true));
+    assessRoutes(activeItems(), project.g)[n2] && (focusedRoute = n2, view.route = true, view.measure = false, comparison.length || (tab = "layouts", selectedId = null), fitView("walk"), render(true));
   }
   function fitView(n2 = "all") {
     focusRoom = n2;
@@ -13476,13 +13682,17 @@ THE SOFTWARE.
     }
     scene.fit(view.top, n2, t2);
   }
+  function measuredPieces() {
+    let n2 = activeItems(), e2 = n2.find((t2) => t2.id === selectedId);
+    return e2 ? [e2] : ROOMS[focusRoom] ? n2.filter((t2) => roomAt(t2.x, t2.z) === focusRoom) : n2;
+  }
   function renderTags(n2) {
     let e2 = "";
     function t2(i2, s2, r2, o2 = "", a2 = 2) {
       let [c2, l2] = n2(i2, s2, a2);
       e2 += '<div class="tag ' + o2 + '" style="left:' + c2 + "px;top:" + l2 + 'px">' + r2 + "</div>";
     }
-    if (view.labels && !view.route) {
+    if (view.labels && !view.route && !view.measure) {
       let i2 = [], s2 = viewport.clientWidth < 630, r2 = ROOMS[focusRoom] ? [focusRoom] : [
         "living",
         "main",
@@ -13504,7 +13714,12 @@ THE SOFTWARE.
         i2.some(([m2, f2, M2, y2]) => Math.abs(u2 - m2) < (g2 + M2) / 2 + 5 && Math.abs(d2 - f2) < (_2 + y2) / 2 + 4) || u2 < 5 || d2 < 30 || u2 > viewport.clientWidth || d2 > viewport.clientHeight - 15 || (i2.push([u2, d2, g2, _2]), t2(l2, h2, a2 + (p2 && c2 ? "<span>" + c2 + "</span>" : ""), focusRoom === o2 ? "" : "overview", 3));
       }
     }
-    view.route && (e2 = routeOverlay(n2)), query("#tags").innerHTML = e2;
+    view.route && (e2 = routeOverlay(n2)), view.measure && (e2 = measureOverlay(
+      measureClearances(measuredPieces(), project.g, activeItems()),
+      n2,
+      viewport.clientWidth,
+      viewport.clientHeight
+    )), query("#tags").innerHTML = e2;
   }
   function onPieceDown(n2) {
     if (preview) return toast("Apply or close the preview before editing."), false;
@@ -13562,19 +13777,19 @@ THE SOFTWARE.
       "Save layout"
     ), query("#mode").innerHTML = button("3d", "3D", "cube", view.top ? "" : "on") + button("top", "Top view", "structure", view.top ? "on" : ""), query("#mode").innerHTML += '<select id="room" aria-label="Focus room" title="Focus a room and add furniture there"><option value="all">Whole cottage</option><option value="walk" ' + (focusRoom === "walk" ? "selected" : "") + ">Walk routes</option>" + roomOptions(focusRoom) + "</select>", query("#room").onchange = (n2) => {
       let e2 = n2.target.value;
-      focusedRoute = -1, routeFilter = "all", e2 === "walk" ? (view.route = true, comparison.length || (tab = "layouts")) : e2 === "all" && (view.route = false), fitView(e2), selectedId = null, render(true);
-    }, query("#layers").innerHTML = iconButton("labels", "tag", "Room labels", view.labels && !view.route ? "selected" : "") + button(
+      focusedRoute = -1, routeFilter = "all", e2 === "walk" ? (view.route = true, view.measure = false, comparison.length || (tab = "layouts")) : e2 === "all" && (view.route = false), fitView(e2), selectedId = null, render(true);
+    }, query("#layers").innerHTML = iconButton(
+      "labels",
+      "tag",
+      "Room labels",
+      view.labels && !view.route && !view.measure ? "selected" : ""
+    ) + button(
       "walls",
       '<span class="desktop">Walls</span>',
       "walls",
       tab === "structure" ? "selected" : "",
       "Wall visibility"
-    ), query("#zoom").innerHTML = iconButton("plus", "add", "Zoom in") + iconButton("minus", "minus", "Zoom out") + SEPARATOR + iconButton("fit", "fit", "Fit floor") + (view.top ? "" : iconButton("orbit", "rotate", "Orbit 45°")), query("#route").innerHTML = button(
-      "routes",
-      view.route ? "Hide routes" : "Walk routes",
-      "route",
-      view.route ? "on" : ""
-    ), query("#info").innerHTML = icon("info") + "Plan details", query("main").classList.toggle("walking", view.route), query("#tip").innerHTML = view.route ? COLORS.map((n2, e2) => "<span>" + dot(n2) + COLOR_LABELS[e2] + "</span>").join("") : preview ? "Preview &nbsp; · &nbsp; Apply to keep changes" : selectedId ? "Drag to move &nbsp; · &nbsp; R to rotate &nbsp; · &nbsp; Delete to remove" : view.top ? "Drag to pan &nbsp; · &nbsp; Scroll to zoom" : "Drag to orbit &nbsp; · &nbsp; Right-drag to pan &nbsp; · &nbsp; Scroll to zoom", renderStatus();
+    ), query("#zoom").innerHTML = iconButton("plus", "add", "Zoom in") + iconButton("minus", "minus", "Zoom out") + SEPARATOR + iconButton("fit", "fit", "Fit floor") + (view.top ? "" : iconButton("orbit", "rotate", "Orbit 45°")), query("#route").innerHTML = button("clearances", "Measurements", "ruler", view.measure ? "on" : "") + button("routes", view.route ? "Hide routes" : "Walk routes", "route", view.route ? "on" : ""), query("#info").innerHTML = icon("info") + "Plan details", query("[data-do=clearances]").setAttribute("aria-pressed", view.measure), query("main").classList.toggle("walking", view.route), query("#tip").innerHTML = view.route ? COLORS.map((n2, e2) => "<span>" + dot(n2) + COLOR_LABELS[e2] + "</span>").join("") : preview ? "Preview &nbsp; · &nbsp; Apply to keep changes" : selectedId ? "Drag to move &nbsp; · &nbsp; R to rotate &nbsp; · &nbsp; Delete to remove" : view.top ? "Drag to pan &nbsp; · &nbsp; Scroll to zoom" : "Drag to orbit &nbsp; · &nbsp; Right-drag to pan &nbsp; · &nbsp; Scroll to zoom", renderStatus();
   }
   function render(n2 = false) {
     selectedPiece() || (selectedId = null), renderToolbars();
@@ -13788,7 +14003,7 @@ THE SOFTWARE.
   function aboutDialog() {
     openDialog(
       "Plan details",
-      '<p>Woodland Terrace Cottage · Working model</p><div class="box"><b>Printed on the blueprint</b><p>' + Object.values(ROOMS).filter((n2) => n2[1]).map((n2) => n2[0] + " &nbsp; " + n2[1]).join("<br>") + "</p></div><p>The drawing is mirrored left to right. Facing the rear porch, the fireplace and shelves are on your left. The peninsula is on your right. Select any room above the model to focus the view and add pieces there. Select Whole cottage to see everything again.</p><p>Photos and videos informed the flooring, accent walls, windows, cabinetry and landing. Room labels use nominal plan dimensions. The main bedroom dimensions include the bath and closet footprint. The patio dimensions describe its outer bounds. Porches, garage details and fence placement are approximate. The yard and lot boundaries are outside this model. Heights, connector length, landing outline, opening sizes, fixtures and door swings are estimated. The 8′ entry width describes the narrower run.</p><p>The route map checks 19 connections. Green means at least 36″, yellow means 30″ to under 36″, and red means under 30″. Verify tight fits and ½″ differences with a tape. The optional furniture example uses illustrative sizes.</p><p>For one piece, choose several photos or videos together. The importer compares foreground shapes and colors, file names and measured proportions. It samples frames throughout each clip. Use Outline to isolate the furniture in a view. Check the suggested shape and finish. For a size estimate, use Calibrate scale, choose a front, side or top view, and mark two known tape readings in that plane. Verify all sizes yourself. Photos and videos stay out of project files.</p>" + SEPARATOR + "<b>Moving around</b><p>Drag empty space to orbit, right-drag to pan and scroll to zoom. On touchscreens use two fingers to pan or pinch. In top view, drag to pan. Select furniture to edit its dimensions, turn it or drag it across rooms.</p>" + button("measure", "Check dimensions", "ruler", "wide prime")
+      '<p>Woodland Terrace Cottage · Working model</p><div class="box"><b>Printed on the blueprint</b><p>' + Object.values(ROOMS).filter((n2) => n2[1]).map((n2) => n2[0] + " &nbsp; " + n2[1]).join("<br>") + "</p></div><p>The drawing is mirrored left to right. Facing the rear porch, the fireplace and shelves are on your left. The peninsula is on your right. Select any room above the model to focus the view and add pieces there. Select Whole cottage to see everything again.</p><p>Photos and videos informed the flooring, accent walls, windows, cabinetry and landing. Room labels use nominal plan dimensions. The main bedroom dimensions include the bath and closet footprint. The patio dimensions describe its outer bounds. Porches, garage details and fence placement are approximate. The yard and lot boundaries are outside this model. Heights, connector length, landing outline, opening sizes, fixtures and door swings are estimated. The 8′ entry width describes the narrower run.</p><p>Measurements shows up to four arrows per piece, one toward the wall on each side. Built-ins such as the hearth, cabinets and peninsula count as walls, and doorways are measured to the wall line. If another piece blocks part of a side, the arrow uses the open part. If furniture blocks the whole side, that measurement is left out. Select a piece to see only its arrows, or zoom in if a number is hidden for lack of room.</p><p>The route map checks 19 connections. Green means at least 36″, yellow means 30″ to under 36″, and red means under 30″. Verify tight fits and ½″ differences with a tape. The optional furniture example uses illustrative sizes.</p><p>For one piece, choose several photos or videos together. The importer compares foreground shapes and colors, file names and measured proportions. It samples frames throughout each clip. Use Outline to isolate the furniture in a view. Check the suggested shape and finish. For a size estimate, use Calibrate scale, choose a front, side or top view, and mark two known tape readings in that plane. Verify all sizes yourself. Photos and videos stay out of project files.</p>" + SEPARATOR + "<b>Moving around</b><p>Drag empty space to orbit, right-drag to pan and scroll to zoom. On touchscreens use two fingers to pan or pinch. In top view, drag to pan. Select furniture to edit its dimensions, turn it or drag it across rooms.</p>" + button("measure", "Check dimensions", "ruler", "wide prime")
     );
   }
   function dimensionsDialog() {
@@ -14417,7 +14632,7 @@ THE SOFTWARE.
         scene.rotate(45);
         break;
       case "labels":
-        view.labels = !view.labels || view.route, view.route = false, focusRoom === "walk" && fitView(), render();
+        view.labels = !view.labels || view.route || view.measure, view.route = false, view.measure = false, focusRoom === "walk" && fitView(), render();
         break;
       case "network":
         showAllRoutes(), render(true);
@@ -14432,6 +14647,9 @@ THE SOFTWARE.
         break;
       case "routes":
         view.route ? (view.route = false, routeFilter = "all", focusedRoute = -1, focusRoom === "walk" && fitView()) : (view.top = true, showAllRoutes(), selectedId = null, comparison.length || (tab = "layouts")), render(true);
+        break;
+      case "clearances":
+        view.route && (view.route = false, routeFilter = "all", focusedRoute = -1, focusRoom === "walk" && fitView()), view.measure = !view.measure, view.measure && !activeItems().length && toast("Add furniture to see its clearances."), render();
         break;
       case "walls":
       case "furniture":
@@ -14685,10 +14903,16 @@ THE SOFTWARE.
   view.labels = !project.items.length;
   render(true);
   store.connect();
-  window.claude?.hot?.snapshot?.(() => ({ tab, room: focusRoom, top: view.top, route: view.route }));
+  window.claude?.hot?.snapshot?.(() => ({
+    tab,
+    room: focusRoom,
+    top: view.top,
+    route: view.route,
+    measure: view.measure
+  }));
   window.claude?.hot?.ready?.((n2) => {
     if (!n2?.room) return;
-    tab = n2.tab, view.top = n2.top, view.route = n2.route, fitView(n2.room), render(true);
+    tab = n2.tab, view.top = n2.top, view.route = n2.route, view.measure = !!n2.measure, fitView(n2.room), render(true);
   });
 })();
 /**
